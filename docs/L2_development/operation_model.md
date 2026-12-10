@@ -1,6 +1,6 @@
 # 開発・運用モデル
 
-環境変数の設定とフックの送信例は [README](../../README.md) を参照。Docker Compose は既存のループバックと Tailscale IP に同じホストポートを公開し、Webhook URL と共有トークンをリレーに渡す（`compose.yaml:1-9`）。
+環境変数の設定とフックの送信例は [README](../../README.md) を参照。Docker Compose は既存のループバックと Tailscale IP に同じホストポートを公開し、Webhook URL と共有トークンをリレーに渡す（`compose.yaml:5-7`、`compose.yaml:14-16`）。
 
 ホスト側の `compose.sh` は初回の `up` でユーザー設定ディレクトリに共有トークンを作成する。同じファイルをフックと Compose が読み、コンテナの再作成後も同じ認証情報を使う。
 

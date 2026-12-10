@@ -68,3 +68,48 @@ impact: 配信確認を再実行した。
 preventable_by: doc
 improvement: README の起動手順に待ち受けの確認を追加した。
 status: open
+
+### 2026-12-10-02 テストで存在しない一時ディレクトリ API を呼び出した
+date: 2026-12-10
+agent: notify_server_dev
+workflow: task
+step: task Phase 1 Step 3
+issue_pr: #6
+category: tool_misuse
+detected_by: self
+what_happened: ログのテストで `TestContext.mkdtempSync` を呼び出し、追加した2件が TypeError で失敗した。
+root_cause: 不明
+impact: 一時ディレクトリの作成処理を修正してテストを再実行した。
+preventable_by: none
+improvement: `node:fs/promises` の `mkdtemp` とテスト終了時のクリーンアップに置き換えた。
+status: addressed(#6)
+
+### 2026-12-10-03 起動プロファイルをログディレクトリ作成手順と同期しなかった
+date: 2026-12-10
+agent: notify_server_dev
+workflow: task
+step: task Phase 2
+issue_pr: PR #7
+category: other
+detected_by: reviewer
+what_happened: Compose のマウント設定変更後も、リポジトリプロファイルの起動コマンドが `docker compose up` のままだった。
+root_cause: 仕様に従わなかった
+impact: 起動コマンドと直接起動の条件をドキュメントに反映し直した。
+preventable_by: doc
+improvement: 実装ドキュメントの同期時にリポジトリプロファイルのコマンドも確認する。
+status: addressed(#6)
+
+### 2026-12-10-04 変更後の実装を指す引用が一部古いままだった
+date: 2026-12-10
+agent: notify_server_dev
+workflow: task
+step: task Phase 2
+issue_pr: PR #7
+category: other
+detected_by: reviewer
+what_happened: L1 の引用範囲が、変更後の Webhook の設定や起動時の検証箇所を含んでいなかった。
+root_cause: 仕様に従わなかった
+impact: 引用範囲を照合し、変更箇所を指す引用を再同期した。
+preventable_by: doc
+improvement: 変更したファイルを参照する文書を横断検索し、引用先の行と記述の対応を照合する。
+status: addressed(#6)

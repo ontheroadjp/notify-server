@@ -1,5 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { appendFile, mkdir } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { join } from 'node:path';
 
 const PORT = 8080;
 const MAX_BODY_BYTES = 64 * 1024;
@@ -41,7 +43,17 @@ async function readJson(request, response) {
   respond(response, 400, 'invalid_notification');
 }
 
-export function createRelay({ token, webhookUrl, timeoutMs = SLACK_TIMEOUT_MS }) {
+async function logRelayResult(directory, service, status, result) {
+  const entry = { timestamp: new Date().toISOString(), service, status, result };
+  try {
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    await appendFile(join(directory, 'relay.jsonl'), JSON.stringify(entry) + '\n', { mode: 0o600 });
+  } catch (error) {
+    console.error('Could not write relay log:', error.code ?? 'unknown_error');
+  }
+}
+
+export function createRelay({ token, webhookUrl, timeoutMs = SLACK_TIMEOUT_MS, logDirectory }) {
   const expected = digest(token);
   return createServer(async (request, response) => {
     if (request.url !== '/notify') return respond(response, 404, 'not_found');
@@ -69,6 +81,7 @@ export function createRelay({ token, webhookUrl, timeoutMs = SLACK_TIMEOUT_MS })
     if (!body) return;
 
     const signal = AbortSignal.timeout(timeoutMs);
+    let error = 'slack_delivery_failed';
     try {
       const slack = await fetch(webhookUrl, {
         method: 'POST',
@@ -82,16 +95,15 @@ export function createRelay({ token, webhookUrl, timeoutMs = SLACK_TIMEOUT_MS })
       });
       if (!slack.ok) {
         await slack.body?.cancel();
-        return respond(response, 502, 'slack_delivery_failed');
+      } else if ((await slack.text()).trim() === 'ok') {
+        error = undefined;
       }
-      return (await slack.text()).trim() === 'ok'
-        ? respond(response, 200)
-        : respond(response, 502, 'slack_delivery_failed');
     } catch {
-      return signal.aborted
-        ? respond(response, 504, 'slack_timeout')
-        : respond(response, 502, 'slack_delivery_failed');
+      if (signal.aborted) error = 'slack_timeout';
     }
+    const status = error === undefined ? 200 : error === 'slack_timeout' ? 504 : 502;
+    if (logDirectory) await logRelayResult(logDirectory, body.service, status, error ?? 'delivered');
+    respond(response, status, error);
   });
 }
 
@@ -104,6 +116,6 @@ if (import.meta.main) {
     console.error('Set NOTIFY_TOKEN and a valid SLACK_WEBHOOK_URL.');
     process.exitCode = 1;
   } else {
-    createRelay({ token, webhookUrl: url }).listen(PORT, '0.0.0.0');
+    createRelay({ token, webhookUrl: url, logDirectory: 'logs' }).listen(PORT, '0.0.0.0');
   }
 }

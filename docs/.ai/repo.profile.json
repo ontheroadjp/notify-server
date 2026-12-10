@@ -6,9 +6,9 @@
     "docs/L3_implementation"
   ],
   "commands": {
-    "build": "docker compose build",
-    "start": "docker compose up -d --build",
-    "stop": "docker compose down",
+    "build": "./compose.sh build",
+    "start": "./compose.sh up -d --build",
+    "stop": "./compose.sh down",
     "test": "node --test"
   },
   "primary_docs": {

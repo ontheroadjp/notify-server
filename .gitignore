@@ -12,3 +12,4 @@
 .codex/hooks.json
 
 .env
+/logs/
