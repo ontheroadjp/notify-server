@@ -5,7 +5,12 @@
     "docs/L2_development",
     "docs/L3_implementation"
   ],
-  "commands": {},
+  "commands": {
+    "build": "docker compose build",
+    "start": "docker compose up -d --build",
+    "stop": "docker compose down",
+    "test": "node --test"
+  },
   "primary_docs": {
     "investigation": "docs/L3_implementation/specification_summary.md",
     "structure": "docs/L1_project/repository_structure.md"

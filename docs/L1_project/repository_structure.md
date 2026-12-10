@@ -2,10 +2,9 @@
 
 | パス | 責務と根拠 |
 | --- | --- |
-| `CLAUDE.md` | AI 作業の起点。インストール済みコマンドの参照先と作業の入口を定める（`CLAUDE.md:7-38`）。 |
-| `.claude/`・`.codex/` | 各エージェントが使用するローカルのツールキット資産の配置先。インストール先からコマンドを解決し、配布資産は Git の除外設定で管理する（`CLAUDE.md:15-17`、`.gitignore:1-12`）。 |
-| `docs/` | この初期化で作成した設計文書と [リポジトリプロファイル](../.ai/repo.profile.json) の配置先。 |
-
-## 未確認事項
-
-初期化時のトップレベル調査ではアプリのソース、パッケージ定義、ロックファイル、CI 設定、テストは見つからなかった。単一アプリかモノレポかは、ルートのビルド定義やパッケージ定義が追加された時点で確認する。
+| `server.mjs` | HTTP API と Slack 配信。起動時に実行時設定を検証する（`server.mjs:44-109`）。 |
+| `Dockerfile` | Node.js 24 を使い、非 root ユーザーで API を起動する（`Dockerfile:1-5`）。 |
+| `compose.yaml`・`.env.example` | ホスト側の公開先と実行時設定を定義する（`compose.yaml:1-9`、`.env.example:1-4`）。 |
+| `test/` | HTTP 経由の API テスト（`test/server.test.mjs:6-82`）。 |
+| `docs/` | 設計・運用文書と [リポジトリプロファイル](../.ai/repo.profile.json)。 |
+| `.claude/`・`.codex/` | ローカルのツールキット資産（`CLAUDE.md:15-17`）。 |

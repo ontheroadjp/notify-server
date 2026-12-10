@@ -1,7 +1,16 @@
 # 開発・運用モデル
 
-実装作業は `/work` から開始する。変更が設計文書に及ぶかどうかで手順を切り替えるため、振り分けは共通の入口で行う（`CLAUDE.md:19-27`、`CLAUDE.md:73-75`）。
+環境変数の設定とフックの送信例は [README](../../README.md) を参照。Docker Compose は既存のループバックと Tailscale IP に同じホストポートを公開し、Webhook URL と共有トークンをリレーに渡す（`compose.yaml:1-9`）。
+
+| 操作 | コマンド |
+| --- | --- |
+| ビルド | `docker compose build` |
+| 起動 | `docker compose up -d --build` |
+| 停止 | `docker compose down` |
+| テスト | `node --test` |
+
+実装作業は `/work` から開始する（`CLAUDE.md:19-27`）。アプリの検証コマンドは [リポジトリプロファイル](../.ai/repo.profile.json) に記録する。
 
 ## 未確認事項
 
-セットアップ、起動、ビルド、テスト、デプロイは、実行定義や CI が導入された時点で確認する。初期化時の観測範囲は [リポジトリ構成](../L1_project/repository_structure.md) を参照。確認済みのアプリ用コマンドが得られたら [リポジトリプロファイル](../.ai/repo.profile.json) に記録する。
+別端末からの Tailscale 到達性は実機未検証。確認には、ホストでスタックを起動し、別の Tailscale 端末から README の通知リクエストを送る。
