@@ -1,9 +1,16 @@
 services:
   notify:
     build: .
+    user: "${NOTIFY_UID:-1000}:${NOTIFY_GID:-1000}"
     environment:
       NOTIFY_TOKEN: "${NOTIFY_TOKEN:?Set NOTIFY_TOKEN}"
       SLACK_WEBHOOK_URL: "${SLACK_WEBHOOK_URL:?Set SLACK_WEBHOOK_URL}"
+    volumes:
+      - type: bind
+        source: ./logs
+        target: /app/logs
+        bind:
+          create_host_path: false
     ports:
       - "127.0.0.1:${NOTIFY_PORT:-8787}:8080"
       - "${TAILSCALE_IP:?Set TAILSCALE_IP}:${NOTIFY_PORT:-8787}:8080"

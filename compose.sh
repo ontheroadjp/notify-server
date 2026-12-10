@@ -37,4 +37,8 @@ fi
 
 export NOTIFY_TOKEN="${token%$'\n'}"
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+if [[ "${1:-}" == up ]]; then
+  (umask 077; mkdir -p -- logs)
+fi
+export NOTIFY_UID="$(id -u)" NOTIFY_GID="$(id -g)"
 exec docker compose "$@"

@@ -1,6 +1,6 @@
 # 通知 API
 
-`POST /notify` は共有 Bearer トークンと `application/json` を要求する。JSON の `service` と `text` は空白だけの値を除く必須文字列。本文上限は 64 KiB（`server.mjs:4-5`、`server.mjs:17-69`）。
+`POST /notify` は共有 Bearer トークンと `application/json` を要求する。JSON の `service` と `text` は空白だけの値を除く必須文字列。本文上限は 64 KiB（`server.mjs:6-8`、`server.mjs:19-44`、`server.mjs:56-81`）。
 
 | HTTP | 応答の意味 |
 | --- | --- |
@@ -14,4 +14,4 @@
 | 502 | Slack 配信失敗 |
 | 504 | Slack 配信タイムアウト |
 
-失敗応答は JSON の `error` にエラーコードを含む（`server.mjs:12-15`、`server.mjs:17-95`）。
+失敗応答は JSON の `error` にエラーコードを含む（`server.mjs:14-17`）。

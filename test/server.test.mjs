@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { createRelay } from '../server.mjs';
 
@@ -14,9 +17,9 @@ async function listen(t, server) {
   return 'http://127.0.0.1:' + server.address().port;
 }
 
-async function fixture(t, handler, timeoutMs) {
+async function fixture(t, handler, { timeoutMs, logDirectory } = {}) {
   const webhookUrl = await listen(t, createServer(handler));
-  const relay = await listen(t, createRelay({ token: 'test-token', webhookUrl, timeoutMs }));
+  const relay = await listen(t, createRelay({ token: 'test-token', webhookUrl, timeoutMs, logDirectory }));
   return (body, authorization = 'Bearer test-token', type = 'application/json') => fetch(relay + '/notify', {
     method: 'POST',
     headers: { Authorization: authorization, 'Content-Type': type },
@@ -25,6 +28,12 @@ async function fixture(t, handler, timeoutMs) {
 }
 
 const notification = JSON.stringify({ service: 'Hook', text: 'Finished' });
+
+async function temporaryLogDirectory(t) {
+  const directory = await mkdtemp(join(tmpdir(), 'notify-relay-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  return join(directory, 'logs');
+}
 
 test('rejects bad credentials and invalid input before contacting Slack', async (t) => {
   let requests = 0;
@@ -75,8 +84,56 @@ test('reports a Slack rejection without exposing the response', async (t) => {
 test('times out waiting for Slack', async (t) => {
   const send = await fixture(t, (_request, response) => {
     response.writeHead(200).flushHeaders();
-  }, 150);
+  }, { timeoutMs: 150 });
   const response = await send(notification);
   assert.equal(response.status, 504);
   assert.deepEqual(await response.json(), { error: 'slack_timeout' });
+});
+
+test('appends one JSON line per Slack attempt with the result and no notification text', async (t) => {
+  const logDirectory = await temporaryLogDirectory(t);
+  const send = await fixture(t, async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const { text } = JSON.parse(Buffer.concat(chunks));
+    if (text.endsWith('Timeout')) return;
+    if (text.endsWith('Rejected')) response.writeHead(403);
+    response.end('ok');
+  }, { timeoutMs: 150, logDirectory });
+
+  assert.equal((await send(notification, 'Bearer wrong')).status, 401);
+  for (const [message, status] of [['Finished', 200], ['Rejected', 502], ['Timeout', 504]]) {
+    const response = await send(JSON.stringify({ service: 'Hook\nName', text: message }));
+    assert.equal(response.status, status);
+    await response.json();
+  }
+
+  const log = await readFile(join(logDirectory, 'relay.jsonl'), 'utf8');
+  const entries = log.trimEnd().split('\n').map((line) => {
+    const { timestamp, ...entry } = JSON.parse(line);
+    assert.equal(new Date(timestamp).toISOString(), timestamp);
+    return entry;
+  });
+  assert.deepEqual(entries, [
+    { service: 'Hook\nName', status: 200, result: 'delivered' },
+    { service: 'Hook\nName', status: 502, result: 'slack_delivery_failed' },
+    { service: 'Hook\nName', status: 504, result: 'slack_timeout' },
+  ]);
+});
+
+test('a log write failure preserves the Slack delivery response', async (t) => {
+  const logDirectory = await temporaryLogDirectory(t);
+  await writeFile(logDirectory, '');
+  const stderr = t.mock.method(console, 'error', () => {});
+  let requests = 0;
+  const send = await fixture(t, (_request, response) => {
+    requests++;
+    response.end('ok');
+  }, { logDirectory });
+
+  const response = await send(notification);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true });
+  assert.equal(requests, 1);
+  assert.equal(stderr.mock.callCount(), 1);
 });

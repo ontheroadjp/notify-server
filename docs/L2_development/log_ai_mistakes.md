@@ -68,3 +68,18 @@ impact: 配信確認を再実行した。
 preventable_by: doc
 improvement: README の起動手順に待ち受けの確認を追加した。
 status: open
+
+### 2026-12-10-02 テストで存在しない一時ディレクトリ API を呼び出した
+date: 2026-12-10
+agent: notify_server_dev
+workflow: task
+step: task Phase 1 Step 3
+issue_pr: #6
+category: tool_misuse
+detected_by: self
+what_happened: ログのテストで `TestContext.mkdtempSync` を呼び出し、追加した2件が TypeError で失敗した。
+root_cause: 不明
+impact: 一時ディレクトリの作成処理を修正してテストを再実行した。
+preventable_by: none
+improvement: `node:fs/promises` の `mkdtemp` とテスト終了時のクリーンアップに置き換えた。
+status: addressed(#6)

@@ -46,6 +46,10 @@ curl --fail-with-body --silent --show-error --max-time 10 \
 
 成功時は HTTP 200 と `{"ok":true}` が返ります。認証エラーは 401、JSON または必須フィールドの不備は 400、本文の上限超過は 413、Content-Type の不一致は 415、Slack への配信失敗は 502、タイムアウトは 504 です。停止してコンテナを削除するには `./compose.sh down` を実行します。Node.js 24 で `node --test` を実行できます。
 
+`./compose.sh up` はホストのリポジトリ直下に `logs/` を作成します。Slack への転送を試みた通知ごとに `logs/relay.jsonl` に1行を追記します。各行に UTC 時刻（`timestamp`）、サービス名（`service`）、HTTP ステータス（`status`）、結果（`result`）が入ります。結果は `delivered`、`slack_delivery_failed`、`slack_timeout` のいずれかです。通知本文、共有トークン、Webhook URL は保存対象外です。
+
+ログはコンテナの再作成後も残ります。作成したユーザーで `tail -f logs/relay.jsonl` を実行すると、転送を確認できます。ログの書き込みに失敗した場合は `./compose.sh logs notify` でエラーを確認できます。
+
 ## Design Principles
 
 受け付けた通知は同期的に一度だけ Slack へ送信します。公開ポートはホストのループバックと既存の Tailscale IP にバインドします。製品の設計方針は [L0 の設計ポリシー](docs/L0_concept/policy.md) を参照してください。
