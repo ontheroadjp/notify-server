@@ -6,7 +6,7 @@ AI ツールのフックなどから JSON 通知を受け取り、設定済み�
 
 ## Installation
 
-Docker Compose が使えるホストと、そのホストで稼働中の Tailscale が必要です。Slack で投稿先チャンネルの Incoming Webhook URL を発行してください。
+Docker Compose、Bash、OpenSSL が使えるホストと、そのホストで稼働中の Tailscale が必要です。Slack で投稿先チャンネルの Incoming Webhook URL を発行してください。
 
 ```sh
 umask 077
@@ -19,7 +19,6 @@ cp .env.example .env
 | --- | --- |
 | `NOTIFY_PORT` | ホストで空いていて、既存の Tailscale アクセスポリシーで許可される TCP ポート。既定値は `8787` |
 | `TAILSCALE_IP` | ホスト上の `tailscale ip -4` の出力 |
-| `NOTIFY_TOKEN` | クライアントと共有するランダムな文字列。例として `openssl rand -hex 32` で生成可能 |
 | `SLACK_WEBHOOK_URL` | 投稿先チャンネルに紐づく Slack Incoming Webhook URL |
 
 `.env` は Git の追跡対象外です。シェルから同名の変数を export している場合、Compose はそちらを優先します。
@@ -27,14 +26,17 @@ cp .env.example .env
 ## Usage
 
 ```sh
-docker compose up -d --build
+./compose.sh up -d --build
 ```
 
-起動直後は `curl -i http://127.0.0.1:8787/notify` で HTTP 405 が返ることを確認してから、通知を送信してください。
+初回の `up` は共有トークンを生成し、`${XDG_CONFIG_HOME:-$HOME/.config}/notify-server/token` に権限 `0600` で保存します。以後は、コンテナを作り直す場合も同じファイルを読み込みます。従来の起動手順から移行するときは、プロジェクトの `.env` に Webhook URL、Tailscale IP、必要に応じてポートを保存してから上記のコマンドで起動してください。`.env` にある古い `NOTIFY_TOKEN` は削除できます。以前のトークンを使っていたクライアントは、初回起動後のトークンファイルに切り替えてください。
 
-フックの実行環境に `NOTIFY_TOKEN` を設定し、次のように送信します。Tailscale 上のクライアントは `127.0.0.1` をホストの Tailscale IPv4 アドレスに置き換えます。
+起動直後は `curl -i http://127.0.0.1:8787/notify` で HTTP 405 が返ることを確認してから、通知を送信してください。ポートを変更した場合は、クライアントでも同じポートを使います。
+
+同じホストでは、次のように共有トークンをファイルから読み込んで送信できます。Tailscale 上のクライアントから送る場合は、共有トークンをクライアントに設定し、`127.0.0.1` をホストの Tailscale IPv4 アドレスに置き換えます。
 
 ```sh
+NOTIFY_TOKEN=$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/notify-server/token")
 curl --fail-with-body --silent --show-error --max-time 10 \
   --header "Authorization: Bearer ${NOTIFY_TOKEN}" \
   --header 'Content-Type: application/json' \
@@ -42,7 +44,7 @@ curl --fail-with-body --silent --show-error --max-time 10 \
   http://127.0.0.1:8787/notify
 ```
 
-成功時は HTTP 200 と `{"ok":true}` が返ります。認証エラーは 401、JSON または必須フィールドの不備は 400、本文の上限超過は 413、Content-Type の不一致は 415、Slack への配信失敗は 502、タイムアウトは 504 です。停止するには `docker compose down` を実行します。Node.js 24 で `node --test` を実行できます。
+成功時は HTTP 200 と `{"ok":true}` が返ります。認証エラーは 401、JSON または必須フィールドの不備は 400、本文の上限超過は 413、Content-Type の不一致は 415、Slack への配信失敗は 502、タイムアウトは 504 です。停止してコンテナを削除するには `./compose.sh down` を実行します。Node.js 24 で `node --test` を実行できます。
 
 ## Design Principles
 
