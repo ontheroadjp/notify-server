@@ -27,12 +27,14 @@ if [[ ! -f "$token_file" || ! -r "$token_file" ]]; then
   exit 1
 fi
 
-mapfile -t token_lines < "$token_file"
-if [[ "${#token_lines[@]}" != 1 || ! "${token_lines[0]:-}" =~ ^[^[:space:]]+$ ]]; then
-  printf 'Notification token must be one nonempty line without whitespace: %s\n' "$token_file" >&2
+# A successful read with this delimiter means the file contained a NUL.
+token=
+if IFS= read -r -d '' token < "$token_file" ||
+   [[ ! "${token%$'\n'}" =~ ^[0123456789abcdef]{64}$ ]]; then
+  printf 'Notification token must be one line of 64 lowercase hexadecimal digits: %s\n' "$token_file" >&2
   exit 1
 fi
 
-export NOTIFY_TOKEN="${token_lines[0]}"
+export NOTIFY_TOKEN="${token%$'\n'}"
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 exec docker compose "$@"
