@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 const PORT = 8080;
 const MAX_BODY_BYTES = 64 * 1024;
+const MAX_REPO_LENGTH = 200;
 const SLACK_TIMEOUT_MS = 5000;
 
 function digest(value) {
@@ -14,6 +15,10 @@ function digest(value) {
 function respond(response, status, error) {
   response.writeHead(status, { 'Content-Type': 'application/json' });
   response.end(JSON.stringify(error ? { error } : { ok: true }));
+}
+
+function isValidRepo(value) {
+  return typeof value === 'string' && value.trim() !== '' && value.length <= MAX_REPO_LENGTH;
 }
 
 async function readJson(request, response) {
@@ -34,7 +39,8 @@ async function readJson(request, response) {
   try {
     const body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
     if (typeof body?.service === 'string' && body.service.trim()
-        && typeof body.text === 'string' && body.text.trim()) {
+        && typeof body.text === 'string' && body.text.trim()
+        && (body.repo === undefined || isValidRepo(body.repo))) {
       return body;
     }
   } catch {
@@ -43,8 +49,8 @@ async function readJson(request, response) {
   respond(response, 400, 'invalid_notification');
 }
 
-async function logRelayResult(directory, service, status, result) {
-  const entry = { timestamp: new Date().toISOString(), service, status, result };
+async function logRelayResult(directory, { service, repo }, status, result) {
+  const entry = { timestamp: new Date().toISOString(), service, repo, status, result };
   try {
     await mkdir(directory, { recursive: true, mode: 0o700 });
     await appendFile(join(directory, 'relay.jsonl'), JSON.stringify(entry) + '\n', { mode: 0o600 });
@@ -102,7 +108,7 @@ export function createRelay({ token, webhookUrl, timeoutMs = SLACK_TIMEOUT_MS, l
       if (signal.aborted) error = 'slack_timeout';
     }
     const status = error === undefined ? 200 : error === 'slack_timeout' ? 504 : 502;
-    if (logDirectory) await logRelayResult(logDirectory, body.service, status, error ?? 'delivered');
+    if (logDirectory) await logRelayResult(logDirectory, body, status, error ?? 'delivered');
     respond(response, status, error);
   });
 }
