@@ -1,0 +1,109 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { createServer } from 'node:http';
+
+const PORT = 8080;
+const MAX_BODY_BYTES = 64 * 1024;
+const SLACK_TIMEOUT_MS = 5000;
+
+function digest(value) {
+  return createHash('sha256').update(value).digest();
+}
+
+function respond(response, status, error) {
+  response.writeHead(status, { 'Content-Type': 'application/json' });
+  response.end(JSON.stringify(error ? { error } : { ok: true }));
+}
+
+async function readJson(request, response) {
+  const chunks = [];
+  let size = 0;
+
+  // Keep the socket available long enough to send the size error.
+  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) {
+      response.setHeader('Connection', 'close');
+      respond(response, 413, 'body_too_large');
+      return;
+    }
+    chunks.push(chunk);
+  }
+
+  try {
+    const body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
+    if (typeof body?.service === 'string' && body.service.trim()
+        && typeof body.text === 'string' && body.text.trim()) {
+      return body;
+    }
+  } catch {
+    // Malformed JSON and invalid UTF-8 share the same client error.
+  }
+  respond(response, 400, 'invalid_notification');
+}
+
+export function createRelay({ token, webhookUrl, timeoutMs = SLACK_TIMEOUT_MS }) {
+  const expected = digest(token);
+  return createServer(async (request, response) => {
+    if (request.url !== '/notify') return respond(response, 404, 'not_found');
+    if (request.method !== 'POST') {
+      response.setHeader('Allow', 'POST');
+      return respond(response, 405, 'method_not_allowed');
+    }
+
+    const authorization = request.headers.authorization?.match(/^Bearer ([^\s]+)$/i);
+    if (!authorization || !timingSafeEqual(digest(authorization[1]), expected)) {
+      response.setHeader('WWW-Authenticate', 'Bearer');
+      return respond(response, 401, 'unauthorized');
+    }
+
+    const mediaType = request.headers['content-type']?.split(';')[0].trim().toLowerCase();
+    if (mediaType !== 'application/json') return respond(response, 415, 'unsupported_media_type');
+
+    let body;
+    try {
+      body = await readJson(request, response);
+    } catch {
+      if (!response.destroyed) respond(response, 400, 'invalid_notification');
+      return;
+    }
+    if (!body) return;
+
+    const signal = AbortSignal.timeout(timeoutMs);
+    try {
+      const slack = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: body.service + '\n' + body.text,
+          mrkdwn: false,
+        }),
+        redirect: 'error',
+        signal,
+      });
+      if (!slack.ok) {
+        await slack.body?.cancel();
+        return respond(response, 502, 'slack_delivery_failed');
+      }
+      return (await slack.text()).trim() === 'ok'
+        ? respond(response, 200)
+        : respond(response, 502, 'slack_delivery_failed');
+    } catch {
+      return signal.aborted
+        ? respond(response, 504, 'slack_timeout')
+        : respond(response, 502, 'slack_delivery_failed');
+    }
+  });
+}
+
+if (import.meta.main) {
+  const { NOTIFY_TOKEN: token, SLACK_WEBHOOK_URL: webhookUrl } = process.env;
+  const url = webhookUrl && URL.canParse(webhookUrl) ? new URL(webhookUrl) : null;
+  if (!token || /\s/.test(token) || url?.origin !== 'https://hooks.slack.com'
+      || url.username || url.password || !/^\/services\/[^/]+\/[^/]+\/[^/]+$/.test(url.pathname)
+      || url.search || url.hash) {
+    console.error('Set NOTIFY_TOKEN and a valid SLACK_WEBHOOK_URL.');
+    process.exitCode = 1;
+  } else {
+    createRelay({ token, webhookUrl: url }).listen(PORT, '0.0.0.0');
+  }
+}
