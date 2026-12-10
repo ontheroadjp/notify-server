@@ -137,3 +137,48 @@ test('a log write failure preserves the Slack delivery response', async (t) => {
   assert.equal(requests, 1);
   assert.equal(stderr.mock.callCount(), 1);
 });
+
+test('logs the optional repo only when the client sends a valid one', async (t) => {
+  const logDirectory = await temporaryLogDirectory(t);
+  const send = await fixture(t, (_request, response) => response.end('ok'), { logDirectory });
+
+  for (const body of [
+    { service: 'Hook', text: 'Finished', repo: 'ontheroadjp/notify-server' },
+    { service: 'Hook', text: 'Finished' },
+  ]) {
+    const response = await send(JSON.stringify(body));
+    assert.equal(response.status, 200);
+    await response.json();
+  }
+
+  const log = await readFile(join(logDirectory, 'relay.jsonl'), 'utf8');
+  const entries = log.trimEnd().split('\n').map((line) => {
+    const { timestamp, ...entry } = JSON.parse(line);
+    assert.equal(new Date(timestamp).toISOString(), timestamp);
+    return entry;
+  });
+  assert.deepEqual(entries, [
+    { service: 'Hook', repo: 'ontheroadjp/notify-server', status: 200, result: 'delivered' },
+    { service: 'Hook', status: 200, result: 'delivered' },
+  ]);
+});
+
+test('rejects a repo that is not a non-blank string of at most 200 characters', async (t) => {
+  let requests = 0;
+  const send = await fixture(t, (_request, response) => {
+    requests++;
+    response.end('ok');
+  });
+
+  for (const repo of [42, null, ['a'], '   ', '', 'a'.repeat(201)]) {
+    const response = await send(JSON.stringify({ service: 'Hook', text: 'Finished', repo }));
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { error: 'invalid_notification' });
+  }
+  assert.equal(requests, 0);
+
+  const accepted = await send(JSON.stringify({ service: 'Hook', text: 'Finished', repo: 'a'.repeat(200) }));
+  assert.equal(accepted.status, 200);
+  await accepted.json();
+  assert.equal(requests, 1);
+});

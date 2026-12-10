@@ -44,9 +44,9 @@ curl --fail-with-body --silent --show-error --max-time 10 \
   http://127.0.0.1:8787/notify
 ```
 
-成功時は HTTP 200 と `{"ok":true}` が返ります。認証エラーは 401、JSON または必須フィールドの不備は 400、本文の上限超過は 413、Content-Type の不一致は 415、Slack への配信失敗は 502、タイムアウトは 504 です。停止してコンテナを削除するには `./compose.sh down` を実行します。Node.js 24 で `node --test` を実行できます。
+成功時は HTTP 200 と `{"ok":true}` が返ります。認証エラーは 401、JSON、必須フィールドの不備、不正な `repo` は 400、本文の上限超過は 413、Content-Type の不一致は 415、Slack への配信失敗は 502、タイムアウトは 504 です。停止してコンテナを削除するには `./compose.sh down` を実行します。Node.js 24 で `node --test` を実行できます。
 
-`./compose.sh up` はホストのリポジトリ直下に `logs/` を作成します。Slack への転送を試みた通知ごとに `logs/relay.jsonl` に1行を追記します。各行に UTC 時刻（`timestamp`）、サービス名（`service`）、HTTP ステータス（`status`）、結果（`result`）が入ります。結果は `delivered`、`slack_delivery_failed`、`slack_timeout` のいずれかです。通知本文、共有トークン、Webhook URL は保存対象外です。
+`./compose.sh up` はホストのリポジトリ直下に `logs/` を作成します。Slack への転送を試みた通知ごとに `logs/relay.jsonl` に1行を追記します。各行に UTC 時刻（`timestamp`）、サービス名（`service`）、HTTP ステータス（`status`）、結果（`result`）が入ります。通知に任意の文字列 `repo`（空白のみは不可、200 文字以内）を含めると、対象リポジトリとして `repo` も記録されます。`repo` は Slack のメッセージには含まれません。結果は `delivered`、`slack_delivery_failed`、`slack_timeout` のいずれかです。通知本文、共有トークン、Webhook URL は保存対象外です。
 
 ログはコンテナの再作成後も残ります。作成したユーザーで `tail -f logs/relay.jsonl` を実行すると、転送を確認できます。ログの書き込みに失敗した場合は `./compose.sh logs notify` でエラーを確認できます。
 
