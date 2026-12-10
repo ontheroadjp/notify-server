@@ -83,3 +83,18 @@ impact: 一時ディレクトリの作成処理を修正してテストを再実
 preventable_by: none
 improvement: `node:fs/promises` の `mkdtemp` とテスト終了時のクリーンアップに置き換えた。
 status: addressed(#6)
+
+### 2026-12-10-03 起動プロファイルをログディレクトリ作成手順と同期しなかった
+date: 2026-12-10
+agent: notify_server_dev
+workflow: task
+step: task Phase 2
+issue_pr: PR #7
+category: other
+detected_by: reviewer
+what_happened: Compose のマウント設定変更後も、リポジトリプロファイルの起動コマンドが `docker compose up` のままだった。
+root_cause: 仕様に従わなかった
+impact: 起動コマンドと直接起動の条件をドキュメントに反映し直した。
+preventable_by: doc
+improvement: 実装ドキュメントの同期時にリポジトリプロファイルのコマンドも確認する。
+status: addressed(#6)
