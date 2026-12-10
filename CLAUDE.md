@@ -48,16 +48,6 @@ workflow や skill 内の `commands/<name>.md` は toolkit のコマンド仕様
 - git diff が事実。AI の要約・解釈は補助情報にとどめる
 - **承認済みプランからの逸脱**: 承認済みの方法・範囲・完了条件に従えない場合は、事後報告ではなく作業を止めて再承認を得る。規模・検証の難しさ・リスクは方法を黙って変える理由にならない。ユーザーが対話で選んだ内容はプランと issue に記録する。逸脱・未達は PR 本文と最終報告の先頭で、事実のとおりに報告する
 
-## Local Tooling Environment
-
-2026-12-10 に `/init-docs` で観測。
-
-- gh 2.102.0。GitHub にログイン済み。対象リポジトリへの push 権限を確認済み。
-- Node.js v24.16.0、npm 11.13.0。
-- `mise current` は Node.js 24.16.0 を表示した。リポジトリ直下には Node.js のバージョン指定ファイルを確認できなかった。
-
-`gh` が API スキーマや互換性のエラーを返したら、まず `gh --version` で確認する。更新できない場合は同等の `gh api` REST 操作または GitHub Web UI を使う。npm 操作前は `node --version` と `npm --version` で現在のシェルから利用できることを確認する。ツールの自動インストール・更新には明示的な承認が必要。
-
 ## テンプレートの場所
 
 - template の実体は toolkit の `components/templates/` に保持する
