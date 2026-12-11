@@ -1,6 +1,7 @@
 services:
   notify:
     build: .
+    restart: "unless-stopped"
     user: "${NOTIFY_UID:-1000}:${NOTIFY_GID:-1000}"
     environment:
       NOTIFY_TOKEN: "${NOTIFY_TOKEN:?Set NOTIFY_TOKEN}"
