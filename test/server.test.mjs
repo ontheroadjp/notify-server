@@ -72,6 +72,70 @@ test('delivers the service and text and returns success after Slack accepts', as
   assert.deepEqual(received, { text: 'Hook\nFinished', mrkdwn: false });
 });
 
+test('delivers a pane link alongside plain-text notification blocks', async (t) => {
+  const logDirectory = await temporaryLogDirectory(t);
+  let received;
+  const send = await fixture(t, async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    received = JSON.parse(Buffer.concat(chunks));
+    response.end('ok');
+  }, { logDirectory });
+  const text = '<!channel> *Finished*\n' + '🙂'.repeat(1500);
+  const paneUrl = 'https://dashboard.example:8443/tmux/pane/%2542';
+  const response = await send(JSON.stringify({ service: 'Hook', text, pane_url: paneUrl }));
+  assert.equal(response.status, 200);
+  await response.json();
+
+  assert.equal(received.text, 'Hook\n' + text);
+  assert.equal(received.mrkdwn, false);
+  assert.equal(received.unfurl_links, false);
+  assert.equal(received.unfurl_media, false);
+  const [first, second, link] = received.blocks;
+  for (const block of [first, second]) {
+    assert.equal(block.type, 'section');
+    assert.equal(block.text.type, 'plain_text');
+    assert.ok(block.text.text.length <= 3000);
+  }
+  assert.equal(first.text.text + second.text.text, received.text);
+  assert.deepEqual(link, {
+    type: 'section',
+    text: { type: 'mrkdwn', text: '<' + paneUrl + '|tmux ペインを開く>', verbatim: true },
+  });
+  assert.equal(received.blocks.length, 3);
+  const log = await readFile(join(logDirectory, 'relay.jsonl'), 'utf8');
+  assert.ok(!log.includes(paneUrl));
+});
+
+test('delivers a plain notification when the optional pane URL is invalid', async (t) => {
+  const received = [];
+  const send = await fixture(t, async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    received.push(JSON.parse(Buffer.concat(chunks)));
+    response.end('ok');
+  });
+  const credentialUrl = new URL('https://dashboard.example/pane/%2542');
+  credentialUrl.username = 'fixture-user';
+  for (const paneUrl of [
+    '', 42, '//dashboard.example/pane/%2542', 'https://?', 'https:///dashboard.example',
+    'javascript:alert(42)',
+    credentialUrl.href,
+    'https://dashboard.example/pane/%2542|break',
+    'https://dashboard.example/pane/%2542><!here>',
+    'https://dashboard.example/pa\tne/%2542',
+    'https://dashboard.example/' + 'x'.repeat(3000),
+  ]) {
+    const response = await send(JSON.stringify({ service: 'Hook', text: 'Finished', pane_url: paneUrl }));
+    assert.equal(response.status, 200);
+    await response.json();
+  }
+  assert.equal(received.length, 11);
+  for (const payload of received) {
+    assert.deepEqual(payload, { text: 'Hook\nFinished', mrkdwn: false });
+  }
+});
+
 test('reports a Slack rejection without exposing the response', async (t) => {
   const send = await fixture(t, (_request, response) => {
     response.writeHead(403).end('action_prohibited');

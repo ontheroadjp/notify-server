@@ -44,6 +44,8 @@ curl --fail-with-body --silent --show-error --max-time 10 \
   http://127.0.0.1:8787/notify
 ```
 
+JSON の任意フィールド `pane_url` に tmux ダッシュボードのペイン詳細ページの HTTP(S) URL を含めると、Slack 通知に「tmux ペインを開く」リンクが追加されます。URL が未指定または不正でも、通知本文は配信されます。
+
 成功時は HTTP 200 と `{"ok":true}` が返ります。認証エラーは 401、JSON、必須フィールドの不備、不正な `repo` は 400、本文の上限超過は 413、Content-Type の不一致は 415、Slack への配信失敗は 502、タイムアウトは 504 です。停止してコンテナを削除するには `./compose.sh down` を実行します。Node.js 24 で `node --test` を実行できます。
 
 `./compose.sh up` はホストのリポジトリ直下に `logs/` を作成します。Slack への転送を試みた通知ごとに `logs/relay.jsonl` に1行を追記します。各行に UTC 時刻（`timestamp`）、サービス名（`service`）、HTTP ステータス（`status`）、結果（`result`）が入ります。通知に任意の文字列 `repo`（空白のみは不可、200 文字以内）を含めると、対象リポジトリとして `repo` も記録されます。`repo` は Slack のメッセージには含まれません。結果は `delivered`、`slack_delivery_failed`、`slack_timeout` のいずれかです。通知本文、共有トークン、Webhook URL は保存対象外です。
