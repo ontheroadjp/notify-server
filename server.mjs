@@ -21,6 +21,35 @@ function isValidRepo(value) {
   return typeof value === 'string' && value.trim() !== '' && value.length <= MAX_REPO_LENGTH;
 }
 
+function buildSlackMessage({ service, text, pane_url: paneUrl }) {
+  const message = { text: service + '\n' + text, mrkdwn: false };
+  if (typeof paneUrl !== 'string' || !/^https?:\/\/[^/]/i.test(paneUrl)
+      || /[\p{Cc}\s<>|\\]/u.test(paneUrl)) {
+    return message;
+  }
+
+  const url = URL.parse(paneUrl);
+  if (!url || url.username || url.password) return message;
+
+  const link = '<' + url.href.replaceAll('&', '&amp;') + '|tmux ペインを開く>';
+  if (link.length > 3000) return message;
+
+  // Keep each section within Slack's 3,000-character limit without splitting surrogate pairs.
+  const sections = message.text.match(/.{1,1500}/gsu).map((part) => ({
+    type: 'section',
+    text: { type: 'plain_text', text: part },
+  }));
+  return {
+    ...message,
+    blocks: [...sections, {
+      type: 'section',
+      text: { type: 'mrkdwn', text: link, verbatim: true },
+    }],
+    unfurl_links: false,
+    unfurl_media: false,
+  };
+}
+
 async function readJson(request, response) {
   const chunks = [];
   let size = 0;
@@ -92,10 +121,7 @@ export function createRelay({ token, webhookUrl, timeoutMs = SLACK_TIMEOUT_MS, l
       const slack = await fetch(webhookUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text: body.service + '\n' + body.text,
-          mrkdwn: false,
-        }),
+        body: JSON.stringify(buildSlackMessage(body)),
         redirect: 'error',
         signal,
       });
