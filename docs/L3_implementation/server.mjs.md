@@ -16,6 +16,8 @@ Slack にサービス名と本文を改行で連結して送信し、成功応�
 
 ## 変更履歴（git log より自動生成）
 
-- a1ced77 feat(#8): record the optional repo in the relay log
+- 05c7834 feat(#12): route Slack notifications to configured threads by repo
+- 5774f12 Link tmux panes in Slack notifications (#11)
+- 910a6cf Record the optional repo in the relay log (#9)
 - ca75b60 Slack 転送結果を logs/ に記録する (#7)
 - a041890 feat(#2): add Slack notification relay (#3)

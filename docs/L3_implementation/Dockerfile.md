@@ -2,4 +2,4 @@
 
 Node.js 24 イメージにリレーのソースをコピーし、イメージ単体で起動した場合のログディレクトリを作成する。依存パッケージのインストールは不要で、既定ではイメージの非 root ユーザーで Node.js を起動する（`Dockerfile:1-6`）。
 
-ホストの `logs/` は Docker のビルドコンテキストから除外する（`.dockerignore:1`）。
+ホストの `logs/` と `threads.json` は Docker のビルドコンテキストから除外する（`.dockerignore:1-2`）。
