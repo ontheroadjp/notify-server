@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { appendFile, mkdir } from 'node:fs/promises';
+import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 
@@ -7,6 +7,8 @@ const PORT = 8080;
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_REPO_LENGTH = 200;
 const SLACK_TIMEOUT_MS = 5000;
+const THREADS_FILE = 'threads.json';
+const THREAD_TS_PATTERN = /^\d+\.\d+$/;
 
 function digest(value) {
   return createHash('sha256').update(value).digest();
@@ -21,8 +23,57 @@ function isValidRepo(value) {
   return typeof value === 'string' && value.trim() !== '' && value.length <= MAX_REPO_LENGTH;
 }
 
-function buildSlackMessage({ service, text, pane_url: paneUrl }) {
+export function parseThreadTs(value) {
+  if (typeof value !== 'string') return null;
+  if (THREAD_TS_PATTERN.test(value)) return value;
+
+  const url = URL.parse(value);
+  if (!url || url.protocol !== 'https:' || url.username || url.password) return null;
+  if (url.hostname !== 'slack.com' && !url.hostname.endsWith('.slack.com')) return null;
+
+  const match = url.pathname.match(/^\/archives\/[A-Za-z0-9]+\/p(\d{7,})$/);
+  if (!match) return null;
+
+  const queryThreadTs = url.searchParams.get('thread_ts');
+  if (queryThreadTs !== null) {
+    return THREAD_TS_PATTERN.test(queryThreadTs) ? queryThreadTs : null;
+  }
+
+  const digits = match[1];
+  return digits.slice(0, -6) + '.' + digits.slice(-6);
+}
+
+export async function loadThreads(filePath = THREADS_FILE) {
+  let raw;
+  try {
+    raw = await readFile(filePath, 'utf8');
+  } catch (error) {
+    if (error?.code === 'ENOENT') return new Map();
+    throw error;
+  }
+
+  const parsed = JSON.parse(raw);
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('threads configuration must be a JSON object');
+  }
+
+  const threads = new Map();
+  for (const [repo, value] of Object.entries(parsed)) {
+    if (!isValidRepo(repo)) {
+      throw new Error('threads configuration contains an invalid repo key');
+    }
+    const threadTs = parseThreadTs(value);
+    if (!threadTs) {
+      throw new Error(`threads configuration contains an invalid thread_ts for repo "${repo}"`);
+    }
+    threads.set(repo, threadTs);
+  }
+  return threads;
+}
+
+function buildSlackMessage({ service, text, pane_url: paneUrl }, threadTs) {
   const message = { text: service + '\n' + text, mrkdwn: false };
+  if (threadTs) message.thread_ts = threadTs;
   if (typeof paneUrl !== 'string' || !/^https?:\/\/[^/]/i.test(paneUrl)
       || /[\p{Cc}\s<>|\\]/u.test(paneUrl)) {
     return message;
@@ -88,8 +139,9 @@ async function logRelayResult(directory, { service, repo }, status, result) {
   }
 }
 
-export function createRelay({ token, webhookUrl, timeoutMs = SLACK_TIMEOUT_MS, logDirectory }) {
+export function createRelay({ token, webhookUrl, timeoutMs = SLACK_TIMEOUT_MS, logDirectory, threads }) {
   const expected = digest(token);
+  const threadMap = threads instanceof Map ? threads : new Map(Object.entries(threads ?? {}));
   return createServer(async (request, response) => {
     if (request.url !== '/notify') return respond(response, 404, 'not_found');
     if (request.method !== 'POST') {
@@ -118,10 +170,11 @@ export function createRelay({ token, webhookUrl, timeoutMs = SLACK_TIMEOUT_MS, l
     const signal = AbortSignal.timeout(timeoutMs);
     let error = 'slack_delivery_failed';
     try {
+      const threadTs = typeof body.repo === 'string' ? threadMap.get(body.repo) : undefined;
       const slack = await fetch(webhookUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(buildSlackMessage(body)),
+        body: JSON.stringify(buildSlackMessage(body, threadTs)),
         redirect: 'error',
         signal,
       });
@@ -148,6 +201,12 @@ if (import.meta.main) {
     console.error('Set NOTIFY_TOKEN and a valid SLACK_WEBHOOK_URL.');
     process.exitCode = 1;
   } else {
-    createRelay({ token, webhookUrl: url, logDirectory: 'logs' }).listen(PORT, '0.0.0.0');
+    try {
+      const threads = await loadThreads(THREADS_FILE);
+      createRelay({ token, webhookUrl: url, logDirectory: 'logs', threads }).listen(PORT, '0.0.0.0');
+    } catch (error) {
+      console.error('Could not load threads configuration:', error.message);
+      process.exitCode = 1;
+    }
   }
 }

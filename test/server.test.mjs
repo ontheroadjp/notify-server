@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { createRelay } from '../server.mjs';
+import { promisify } from 'node:util';
+import { createRelay, loadThreads, parseThreadTs } from '../server.mjs';
+
+const execFileAsync = promisify(execFile);
 
 async function listen(t, server) {
   server.listen(0, '127.0.0.1');
@@ -17,9 +21,9 @@ async function listen(t, server) {
   return 'http://127.0.0.1:' + server.address().port;
 }
 
-async function fixture(t, handler, { timeoutMs, logDirectory } = {}) {
+async function fixture(t, handler, { timeoutMs, logDirectory, threads } = {}) {
   const webhookUrl = await listen(t, createServer(handler));
-  const relay = await listen(t, createRelay({ token: 'test-token', webhookUrl, timeoutMs, logDirectory }));
+  const relay = await listen(t, createRelay({ token: 'test-token', webhookUrl, timeoutMs, logDirectory, threads }));
   return (body, authorization = 'Bearer test-token', type = 'application/json') => fetch(relay + '/notify', {
     method: 'POST',
     headers: { Authorization: authorization, 'Content-Type': type },
@@ -245,4 +249,121 @@ test('rejects a repo that is not a non-blank string of at most 200 characters', 
   assert.equal(accepted.status, 200);
   await accepted.json();
   assert.equal(requests, 1);
+});
+
+test('parses thread_ts values and Slack message permalinks', () => {
+  assert.equal(parseThreadTs('1700000000.000000'), '1700000000.000000');
+  assert.equal(
+    parseThreadTs('https://example.slack.com/archives/C0123456789/p1700000000000000'),
+    '1700000000.000000',
+  );
+  assert.equal(
+    parseThreadTs('https://example.slack.com/archives/C0123456789/p1700000000111111?thread_ts=1700000000.000000&cid=C0123456789'),
+    '1700000000.000000',
+  );
+  const credentialUrl = new URL('https://example.slack.com/archives/C0123456789/p1700000000000000');
+  credentialUrl.username = 'fixture-user';
+  for (const invalid of [
+    null,
+    42,
+    '',
+    '1700000000',
+    ' 1700000000.000000 ',
+    'http://example.slack.com/archives/C0123456789/p1700000000000000',
+    'https://not-slack.example/archives/C0123456789/p1700000000000000',
+    'https://example.slack.com/messages/C0123456789/p1700000000000000',
+    'https://example.slack.com/archives/C0123456789/p123456',
+    'https://example.slack.com/archives/C0123456789/p1700000000000000?thread_ts=bad',
+    credentialUrl.href,
+  ]) {
+    assert.equal(parseThreadTs(invalid), null);
+  }
+});
+
+test('loads threads configuration and rejects malformed entries', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'notify-threads-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+
+  const missing = await loadThreads(join(directory, 'missing.json'));
+  assert.equal(missing.size, 0);
+
+  const validFile = join(directory, 'threads.json');
+  await writeFile(validFile, JSON.stringify({
+    'ontheroadjp/notify-server': 'https://example.slack.com/archives/C0123456789/p1700000000000000',
+    'other-repo': '1700000000.123456',
+  }));
+  const loaded = await loadThreads(validFile);
+  assert.deepEqual([...loaded.entries()], [
+    ['ontheroadjp/notify-server', '1700000000.000000'],
+    ['other-repo', '1700000000.123456'],
+  ]);
+
+  for (const content of [
+    '{',
+    'null',
+    '[]',
+    JSON.stringify({ '   ': '1700000000.000000' }),
+    JSON.stringify({ ['a'.repeat(201)]: '1700000000.000000' }),
+    JSON.stringify({ 'notify-server': 'not-a-thread' }),
+  ]) {
+    const invalidFile = join(directory, 'invalid.json');
+    await writeFile(invalidFile, content);
+    await assert.rejects(() => loadThreads(invalidFile));
+  }
+});
+
+test('routes notifications to configured Slack threads by repo and falls back otherwise', async (t) => {
+  const logDirectory = await temporaryLogDirectory(t);
+  const received = [];
+  const threads = new Map([['ontheroadjp/notify-server', '1700000000.000000']]);
+  const send = await fixture(t, async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    received.push(JSON.parse(Buffer.concat(chunks)));
+    response.end('ok');
+  }, { logDirectory, threads });
+
+  const paneUrl = 'https://dashboard.example/tmux/pane/%2542';
+  for (const body of [
+    { service: 'Hook', text: 'In thread', repo: 'ontheroadjp/notify-server' },
+    { service: 'Hook', text: 'In thread with pane', repo: 'ontheroadjp/notify-server', pane_url: paneUrl },
+    { service: 'Hook', text: 'Unknown repo', repo: 'other-repo' },
+    { service: 'Hook', text: 'No repo' },
+  ]) {
+    const response = await send(JSON.stringify(body));
+    assert.equal(response.status, 200);
+    await response.json();
+  }
+
+  assert.deepEqual(received[0], {
+    text: 'Hook\nIn thread',
+    mrkdwn: false,
+    thread_ts: '1700000000.000000',
+  });
+  assert.equal(received[1].thread_ts, '1700000000.000000');
+  assert.equal(received[1].blocks.length, 2);
+  assert.deepEqual(received[2], { text: 'Hook\nUnknown repo', mrkdwn: false });
+  assert.deepEqual(received[3], { text: 'Hook\nNo repo', mrkdwn: false });
+
+  const log = await readFile(join(logDirectory, 'relay.jsonl'), 'utf8');
+  assert.ok(!log.includes('1700000000.000000'));
+});
+
+test('exits with status 1 on startup when threads.json is invalid', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'notify-startup-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await writeFile(join(directory, 'threads.json'), JSON.stringify({ 'notify-server': 'invalid' }));
+
+  const serverPath = resolve(import.meta.dirname, '../server.mjs');
+  await assert.rejects(
+    execFileAsync(process.execPath, [serverPath], {
+      cwd: directory,
+      env: {
+        ...process.env,
+        NOTIFY_TOKEN: 'test-token',
+        SLACK_WEBHOOK_URL: 'https://hooks.slack.com/services/T000/B000/XXX',
+      },
+    }),
+    (error) => error.code === 1 && error.stderr.includes('Could not load threads configuration:'),
+  );
 });
