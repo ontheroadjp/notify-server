@@ -39,6 +39,9 @@ export NOTIFY_TOKEN="${token%$'\n'}"
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 if [[ "${1:-}" == up ]]; then
   (umask 077; mkdir -p -- logs)
+  if [[ ! -e threads.json && ! -L threads.json ]]; then
+    (umask 077; set -C; printf '{}\n' > threads.json) 2>/dev/null || [[ -f threads.json ]]
+  fi
 fi
 export NOTIFY_UID="$(id -u)" NOTIFY_GID="$(id -g)"
 exec docker compose "$@"
