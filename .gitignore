@@ -14,3 +14,7 @@
 .env
 /logs/
 /threads.json
+.claude/playbooks/
+.claude/principles/
+.codex/playbooks/
+.codex/principles/
